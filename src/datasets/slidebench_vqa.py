@@ -237,8 +237,13 @@ def select_stratified_pilot_samples(
     selected: List[VQASample] = []
     used_uids = set()
 
-    # Reserve 4 slots for explicit Yes/No binary questions if requested
-    yn_quota = min(4, limit // 4) if include_yes_no_variants else 0
+    # Reserve slots for explicit Yes/No binary questions if available in cohort
+    binary_candidates = (
+        [s for s in samples if s.question_type == "binary" and s.task in ("ER", "PR", "HER2")]
+        if include_yes_no_variants
+        else []
+    )
+    yn_quota = min(4, limit // 4, len(binary_candidates))
     mc_and_bin_quota = limit - yn_quota
 
     idx_per_task = {t: 0 for t in task_names}
@@ -259,10 +264,7 @@ def select_stratified_pilot_samples(
         if not added_any:
             break
 
-    if yn_quota > 0:
-        binary_candidates = [
-            s for s in samples if s.question_type == "binary" and s.task in ("ER", "PR", "HER2")
-        ]
+    if yn_quota > 0 and binary_candidates:
         step = max(1, len(binary_candidates) // (yn_quota + 1))
         for i in range(yn_quota):
             if i * step < len(binary_candidates):
