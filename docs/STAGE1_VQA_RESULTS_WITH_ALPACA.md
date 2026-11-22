@@ -1,9 +1,9 @@
 # Stage 1 — Closed-Ended & Binary VQA Benchmark Report (Including ALPaCA Evaluation)
 
-This document summarizes the **Stage 1 Closed-Ended Visual Question Answering (VQA)** evaluation across the **SlideBench** cohorts (**BCNB**: `7,274` samples; **CPTAC**: `240` samples; **Histai**: `769` samples; and **TCGA**: `345` stratified validation samples across `31` cancer types), integrating the 4th multimodal WSI architecture: **ALPaCA** (`CNX-PathLLM/Llama-slideQA` / `ZeyuGaoAi/ALPaCA`).
+This document summarizes the complete **Stage 1 Closed-Ended Visual Question Answering (VQA)** evaluation across all **SlideBench** cohorts (**BCNB**: `7,274` samples; **CPTAC**: `240` samples; **Histai**: `769` samples; and **TCGA**: `345` stratified validation samples across `31` cancer types), integrating the 4th multimodal WSI architecture: **ALPaCA** (`CNX-PathLLM/Llama-slideQA` / `ZeyuGaoAi/ALPaCA`).
 
 > [!NOTE]
-> This is an extended copy of the original [STAGE1_VQA_RESULTS.md](STAGE1_VQA_RESULTS.md) report, incorporating ALPaCA's full evaluation results on **CPTAC** and **TCGA** alongside the three baseline models (**SlideChat**, **PRISM2**, and **MLLM-HWSI**), while preserving the original documents intact.
+> This is an extended copy of the original [STAGE1_VQA_RESULTS.md](STAGE1_VQA_RESULTS.md) report, incorporating ALPaCA's complete evaluation results across **all 4 cohorts** alongside the three baseline models (**SlideChat**, **PRISM2**, and **MLLM-HWSI**), while preserving the original documents intact.
 
 ---
 
@@ -13,6 +13,20 @@ All models were evaluated deterministically (`do_sample=False`, `seed=42`) on `2
 
 | Benchmark / Split | Samples | SlideChat | PRISM2 | MLLM-HWSI | ALPaCA (`Llama-slideQA`) | Best Model |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **BCNB Full (7 Tasks)** | **7,274** | **54.07%** (3,933) | 41.61% (3,027) | 47.66% (3,467) | **46.04%** (3,349) | **SlideChat** |
+| ├─ *Binary Questions (ER, PR, HER2)* | 3,174 | **75.20%** (2,387) | 43.19% (1,371) | 61.34% (1,947) | **51.89%** (1,647) | **SlideChat** |
+| ├─ *Multiple-Choice Questions* | 4,100 | 37.71% (1,546) | 40.39% (1,656) | 37.07% (1,520) | **41.51%** (1,702) | **ALPaCA** |
+| ├─ *Tumor Diagnosis* | 1,058 | **89.32%** (945) | 89.98% (952) | 57.37% (607) | **57.37%** (607) | **PRISM2** |
+| ├─ *ER Status* | 1,058 | **78.64%** (832) | 26.65% (282) | 60.02% (635) | **53.78%** (569) | **SlideChat** |
+| ├─ *PR Status* | 1,058 | **70.60%** (747) | 30.06% (318) | 58.60% (620) | **56.14%** (594) | **SlideChat** |
+| ├─ *HER2 Status* | 1,058 | **76.37%** (808) | 72.87% (771) | 65.41% (692) | **45.75%** (484) | **SlideChat** |
+| ├─ *Histological Grading* | 926 | 19.76% (183) | 26.35% (244) | 23.97% (222) | **52.48%** (486) | **ALPaCA** |
+| ├─ *HER2 Expression (IHC 0..3+)* | 1,058 | 21.93% (232) | 24.01% (254) | 30.91% (327) | **31.47%** (333) | **ALPaCA** |
+| └─ *Molecular Subtype* | 1,058 | 17.58% (186) | 19.47% (206) | **34.40%** (364) | **26.09%** (276) | **MLLM-HWSI** |
+| **Histai Full (3 Organs)** | **769** | **71.00%** (546) | 52.15% (401) | 36.15% (278) | **67.10%** (516) | **SlideChat** |
+| ├─ *Breast* | 429 | 71.10% (305) | 54.31% (233) | 28.44% (122) | **78.09%** (335) | **ALPaCA** |
+| ├─ *Skin* | 190 | **73.68%** (140) | 48.95% (93) | 24.21% (46) | **47.37%** (90) | **SlideChat** |
+| └─ *Colorectum* | 150 | 67.33% (101) | 50.00% (75) | **73.33%** (110) | **60.67%** (91) | **MLLM-HWSI** |
 | **TCGA Full (31 Tumors)** | **345** | **76.81%** (265) | 57.10% (197) | 66.67% (230) | **63.77%** (220) | **SlideChat** |
 | ├─ *Microscopy* | 110 | **79.09%** (87) | 54.55% (60) | 70.91% (78) | **63.64%** (70) | **SlideChat** |
 | ├─ *Diagnosis* | 222 | **75.68%** (168) | 58.11% (129) | 63.96% (142) | **64.41%** (143) | **SlideChat** |
@@ -22,10 +36,10 @@ All models were evaluated deterministically (`do_sample=False`, `seed=42`) on `2
 | ├─ *LSCC (Squamous Cell)* | 60 | 58.33% (35) | **75.00%** (45) | 6.67% (4) | **13.33%** (8) | **PRISM2** |
 | ├─ *LUAD (Adenocarcinoma)* | 60 | 40.00% (24) | **55.00%** (33) | 36.67% (22) | **55.00%** (33) | **Tie (PRISM/ALP)** |
 | └─ *UCEC (Endometrial)* | 60 | 51.67% (31) | **70.00%** (42) | 43.33% (26) | **55.00%** (33) | **PRISM2** |
-| **Subtotal Evaluated (`CPTAC + TCGA`)** | **585** | **65.98%** (386) | 56.41% (330) | 49.06% (287) | **51.28%** (300) | **SlideChat** |
-| **Macro Average (`CPTAC + TCGA`)** | — | **63.62%** | 56.26% | 45.21% | **48.55%** | **SlideChat** |
-| **Histai Full (3 Organs)** | 769 | **71.00%** (546) | 52.15% (401) | 36.15% (278) | *Pending Stage 1* | **SlideChat** |
-| **BCNB Full (7 Tasks)** | 7,274 | **54.07%** (3,933) | 41.61% (3,027) | 47.66% (3,467) | *Pending Stage 1* | **SlideChat** |
+| **Weighted Overall (`BCNB+CPTAC+Histai`)** | **8,283** | **55.54%** (4,600) | 42.99% (3,561) | 45.90% (3,802) | **47.63%** (3,945) | **SlideChat** |
+| **Macro Average (`BCNB+CPTAC+Histai`)** | — | **58.50%** | 49.73% | 35.85% | **48.82%** | **SlideChat** |
+| **Weighted Overall (`All 4 Cohorts`)** | **8,628** | **56.39%** (4,865) | 43.56% (3,758) | 46.73% (4,032) | **48.27%** (4,165) | **SlideChat** |
+| **Macro Cohort Average (`All 4 Cohorts`)** | — | **63.08%** | 51.57% | 43.56% | **52.56%** | **SlideChat** |
 
 ---
 
@@ -43,44 +57,38 @@ To guarantee adapter implementation fidelity before evaluating external cohorts,
 
 ---
 
-## 3. Cohort Analysis: CPTAC Full Evaluation (`240` Samples)
+## 3. Cohort Analysis: Histai Full Evaluation (`769` Samples)
 
-| Tumor Cohort | Description | Samples | SlideChat | PRISM2 | MLLM-HWSI | ALPaCA | Best Model |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **CM** | Cutaneous Melanoma | 60 | **51.67%** (31) | 21.67% (13) | 8.33% (5) | **10.00%** (6) | **SlideChat** |
-| **LSCC** | Lung Squamous Cell Carcinoma | 60 | 58.33% (35) | **75.00%** (45) | 6.67% (4) | **13.33%** (8) | **PRISM2** |
-| **LUAD** | Lung Adenocarcinoma | 60 | 40.00% (24) | **55.00%** (33) | 36.67% (22) | **55.00%** (33) | **Tie (PRISM/ALP)** |
-| **UCEC** | Uterine Corpus Endometrial | 60 | 51.67% (31) | **70.00%** (42) | 43.33% (26) | **55.00%** (33) | **PRISM2** |
-| **CPTAC Total** | All 4 Cohorts | **240** | 50.42% (121) | **55.42%** (133) | 23.75% (57) | **33.33%** (80) | **PRISM2** |
+| Organ Cohort | Samples | SlideChat | PRISM2 | MLLM-HWSI | ALPaCA | Best Model |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Breast** | 429 | 71.10% (305) | 54.31% (233) | 28.44% (122) | **78.09%** (335) | **ALPaCA** |
+| **Skin** | 190 | **73.68%** (140) | 48.95% (93) | 24.21% (46) | **47.37%** (90) | **SlideChat** |
+| **Colorectum** | 150 | 67.33% (101) | 50.00% (75) | **73.33%** (110) | **60.67%** (91) | **MLLM-HWSI** |
+| **Histai Total** | **769** | **71.00%** (546) | 52.15% (401) | 36.15% (278) | **67.10%** (516) | **SlideChat** |
 
-### Key Findings on CPTAC:
-- **Strong Performance on Adenocarcinomas:** In `LUAD` (Lung Adenocarcinoma), ALPaCA ties PRISM2 for 1st place with **55.00%** (33/60), outperforming SlideChat (40.00%). In `UCEC`, ALPaCA reaches **55.00%**, surpassing SlideChat (51.67%) and MLLM-HWSI (43.33%).
-- **Sensitivity on Melanoma and Squamous Carcinoma:** Like MLLM-HWSI, ALPaCA displays substantial out-of-distribution performance drops on `CM` (10.00%) and `LSCC` (13.33%), whereas SlideChat and PRISM2 retain higher generalizability.
+### Key Findings on Histai:
+- **Leadership on Breast Malignancy:** ALPaCA achieves **78.09%** (335/429), outperforming all three models including SlideChat (71.10%) and PRISM2 (54.31%).
+- **Overall Competitiveness:** At **67.10%** overall, ALPaCA comfortably beats PRISM2 (+14.95%) and MLLM-HWSI (+30.95%), ranking closely behind SlideChat (71.00%).
 
 ---
 
-## 4. Cohort Analysis: TCGA Stratified Full Evaluation (`345` Samples)
+## 4. Cohort Analysis: BCNB Full Evaluation (`7,274` Samples)
 
-| Broad Category | Narrow Category | Samples | SlideChat | PRISM2 | MLLM-HWSI | ALPaCA |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **Diagnosis** | `Disease Classification` | 102 | **83.33%** (85) | 62.75% (64) | 71.57% (73) | **77.45%** (79) |
-| | `Grading` | 67 | **65.67%** (44) | 58.21% (39) | 59.70% (40) | **56.72%** (38) |
-| | `Staging` | 36 | **72.22%** (26) | 47.22% (17) | 50.00% (18) | **47.22%** (17) |
-| | `Differential Diagnosis` | 14 | **71.43%** (10) | 50.00% (7) | 57.14% (8) | **50.00%** (7) |
-| | `Disease Detection` | 3 | **100.00%** (3) | 66.67% (2) | **100.00%** (3) | **66.67%** (2) |
-| *Subtotal — Diagnosis* | *All 5 Diagnostic Subcategories* | *222* | **75.68%** (168) | 58.11% (129) | 63.96% (142) | **64.41%** (143) |
-| **Microscopy** | `Tissue Architecture and Arrangement` | 43 | **86.05%** (37) | 60.47% (26) | 79.07% (34) | **67.44%** (29) |
-| | `Histopathological Changes` | 38 | **68.42%** (26) | 52.63% (20) | 60.53% (23) | **63.16%** (24) |
-| | `Tumor Characteristics` | 19 | **84.21%** (16) | 57.89% (11) | 68.42% (13) | **57.89%** (11) |
-| | `Cytomorphological Characteristics` | 10 | **80.00%** (8) | 30.00% (3) | **80.00%** (8) | **60.00%** (6) |
-| *Subtotal — Microscopy* | *Microscopic Subcategories* | *110* | **79.09%** (87) | 54.55% (60) | 70.91% (78) | **63.64%** (70) |
-| **Clinical** | *All 4 Clinical Subcategories* | *13* | **76.92%** (10) | 61.54% (8) | **76.92%** (10) | **53.85%** (7) |
-| **TCGA Total** | **All 31 Tumor Types** | **345** | **76.81%** (265) | 57.10% (197) | 66.67% (230) | **63.77%** (220) |
+| Clinical Task | Question Type | Samples | SlideChat | PRISM2 | MLLM-HWSI | ALPaCA | Best Model |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Tumor** | Multiple-Choice | 1,058 | **89.32%** (945) | 89.98% (952) | 57.37% (607) | **57.37%** (607) | **PRISM2** |
+| **ER** | Binary | 1,058 | **78.64%** (832) | 26.65% (282) | 60.02% (635) | **53.78%** (569) | **SlideChat** |
+| **PR** | Binary | 1,058 | **70.60%** (747) | 30.06% (318) | 58.60% (620) | **56.14%** (594) | **SlideChat** |
+| **HER2** | Binary | 1,058 | **76.37%** (808) | 72.87% (771) | 65.41% (692) | **45.75%** (484) | **SlideChat** |
+| **Histological grading** | Multiple-Choice | 926 | 19.76% (183) | 26.35% (244) | 23.97% (222) | **52.48%** (486) | **ALPaCA** |
+| **HER2 Expression** | Multiple-Choice | 1,058 | 21.93% (232) | 24.01% (254) | 30.91% (327) | **31.47%** (333) | **ALPaCA** |
+| **Molecular subtype** | Multiple-Choice | 1,058 | 17.58% (186) | 19.47% (206) | **34.40%** (364) | **26.09%** (276) | **MLLM-HWSI** |
+| **BCNB Total** | All 7 Tasks | **7,274** | **54.07%** (3,933) | 41.61% (3,027) | 47.66% (3,467) | **46.04%** (3,349) | **SlideChat** |
 
-### Key Findings on TCGA:
-- **Exceeds PRISM2 Overall:** ALPaCA outperforms PRISM2 by **+6.67 percentage points** (`63.77%` vs `57.10%`).
-- **Diagnosis Leadership:** In the largest category (`Diagnosis`, 222 samples), ALPaCA achieves **64.41%**, exceeding both PRISM2 (`58.11%`) and MLLM-HWSI (`63.96%`).
-- **High-Scoring Cohorts:** ALPaCA attains **100.00%** on `DLBC` (6/6), **92.31%** on `READ` (12/13), **90.91%** on `SARC` (10/11), **87.50%** on `OV` (7/8), and **86.67%** on `CESC` (13/15).
+### Key Findings on BCNB:
+- **Outperforms PRISM2 Overall:** ALPaCA reaches **46.04%**, beating PRISM2 (`41.61%`) by **+4.43 percentage points** and approaching MLLM-HWSI (`47.66%`).
+- **Histological Grading Breakthrough:** ALPaCA achieves **52.48%** on grading, more than doubling the performance of PRISM2 (26.35%), MLLM-HWSI (23.97%), and SlideChat (19.76%).
+- **Multiple-Choice Leadership:** Across the 4,100 multiple-choice questions of BCNB, ALPaCA ranks **#1** with **41.51%** (1,702 / 4,100).
 
 ---
 
@@ -99,12 +107,8 @@ To guarantee adapter implementation fidelity before evaluating external cohorts,
 
 - **Consolidated Summary CSV (with ALPaCA):** [`results/stage1_vqa/stage1_vqa_consolidated_summary_with_alpaca.csv`](../results/stage1_vqa/stage1_vqa_consolidated_summary_with_alpaca.csv)
 - **Original Baseline Summary CSV:** [`results/stage1_vqa/stage1_vqa_consolidated_summary.csv`](../results/stage1_vqa/stage1_vqa_consolidated_summary.csv)
-- **ALPaCA Author Parity Run:**
-  - Summary: [`alpaca_author_demo_parity_summary.json`](../results/stage1_vqa/alpaca_author_demo_parity_summary.json)
-  - Predictions: [`alpaca_author_demo_parity_predictions.jsonl`](../results/stage1_vqa/alpaca_author_demo_parity_predictions.jsonl)
-- **ALPaCA CPTAC Full Run:**
-  - Summary: [`alpaca_cptac_full_summary.json`](../results/stage1_vqa/alpaca_cptac_full_summary.json)
-  - Predictions: [`alpaca_cptac_full_predictions.jsonl`](../results/stage1_vqa/alpaca_cptac_full_predictions.jsonl)
-- **ALPaCA TCGA Full Run:**
-  - Summary: [`alpaca_tcga_full_summary.json`](../results/stage1_vqa/alpaca_tcga_full_summary.json)
-  - Predictions: [`alpaca_tcga_full_predictions.jsonl`](../results/stage1_vqa/alpaca_tcga_full_predictions.jsonl)
+- **ALPaCA Full Prediction Files:**
+  - BCNB: [`alpaca_bcnb_full_summary.json`](../results/stage1_vqa/alpaca_bcnb_full_summary.json) | [`alpaca_bcnb_full_predictions.jsonl`](../results/stage1_vqa/alpaca_bcnb_full_predictions.jsonl)
+  - Histai: [`alpaca_histai_full_summary.json`](../results/stage1_vqa/alpaca_histai_full_summary.json) | [`alpaca_histai_full_predictions.jsonl`](../results/stage1_vqa/alpaca_histai_full_predictions.jsonl)
+  - CPTAC: [`alpaca_cptac_full_summary.json`](../results/stage1_vqa/alpaca_cptac_full_summary.json) | [`alpaca_cptac_full_predictions.jsonl`](../results/stage1_vqa/alpaca_cptac_full_predictions.jsonl)
+  - TCGA: [`alpaca_tcga_full_summary.json`](../results/stage1_vqa/alpaca_tcga_full_summary.json) | [`alpaca_tcga_full_predictions.jsonl`](../results/stage1_vqa/alpaca_tcga_full_predictions.jsonl)
