@@ -205,6 +205,9 @@ def load_slidebench_caption_cohort(
 
             if cohort in ("CPTAC", "TCGA"):
                 tumor = str(row.get("Tumor", "") or task).strip()
+                cand_feat_alpaca_pt = (
+                    cohort_dir / "Feat" / "ALPaCA_CONCH" / f"{slide_id}.pt"
+                )
                 cand_feat_csv = cohort_dir / "Feat" / tumor / f"{slide_id}.csv"
                 cand_feat_tcga_csv = (
                     cohort_dir / "Feat" / "TCGA_patch_feat" / tumor / f"{slide_id}.csv"
@@ -212,7 +215,9 @@ def load_slidebench_caption_cohort(
                 cand_feat_pt = (
                     cohort_dir / "Feat" / "SlideChat_CONCH" / f"{slide_id}.pt"
                 )
-                if cand_feat_csv.exists():
+                if cand_feat_alpaca_pt.exists():
+                    feature_path = cand_feat_alpaca_pt
+                elif cand_feat_csv.exists():
                     feature_path = cand_feat_csv
                 elif cand_feat_tcga_csv.exists():
                     feature_path = cand_feat_tcga_csv
@@ -221,10 +226,15 @@ def load_slidebench_caption_cohort(
 
                 cand_wsi = cohort_dir / "WSI" / tumor / f"{slide_id}.svs"
                 cand_wsi_unseen = cohort_dir / "WSI_unseen_mllm" / tumor / f"{slide_id}.svs"
+                cand_wsi_unseen_alpaca = cohort_dir / "WSI_unseen_alpaca" / tumor / f"{slide_id}.svs"
                 if cand_wsi.exists():
                     wsi_path = cand_wsi
+                elif cand_wsi_unseen_alpaca.exists():
+                    wsi_path = cand_wsi_unseen_alpaca
                 elif cand_wsi_unseen.exists():
                     wsi_path = cand_wsi_unseen
+                elif (cohort_dir / "WSI_unseen_alpaca" / f"{slide_id}.svs").exists():
+                    wsi_path = cohort_dir / "WSI_unseen_alpaca" / f"{slide_id}.svs"
                 elif (cohort_dir / "WSI_unseen_mllm" / f"{slide_id}.svs").exists():
                     wsi_path = cohort_dir / "WSI_unseen_mllm" / f"{slide_id}.svs"
                 elif (cohort_dir / "WSI" / f"{slide_id}.svs").exists():
