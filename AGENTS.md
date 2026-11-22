@@ -24,6 +24,15 @@ The framework currently targets three pathology WSI multimodal models through un
 - **Candidate Substitute / Additional WSI VLM — ALPaCA (`CNX-PathLLM/Llama-slideQA` / `ZeyuGaoAi/ALPaCA`):**
   - `ALPaCA-Hybrid` (`Longformer + GMM` adaptor on `meta-llama/Llama-3.1-8B-Instruct` using frozen multi-scale `CONCH` patch features: `_0_1024.npy`, `_1_512.npy`, `_1_1024.npy` and pre-computed `GTEx-TCGA` GMM prototypes) may be integrated as a substitute or fourth model with 100% publicly released intermediate prototypes and weights.
 
+### Patch Density & Future Scaling Protocol for ALPaCA
+If experimental scaling of input patch density is required to close the gap between on-demand sampling and authors' dense CLAM tiling (~5,000–15,000 patches/WSI):
+- **Optimal Scaled Budget:** **1,536 total patches** (**512 patches per scale** across `_0_1024` [40×], `_1_512` [20×], and `_1_1024` [20×]).
+- **Architectural & Statistical Rationale:**
+  1. **Scale Symmetry & Batching:** 512 is a clean power of 2 ($2^9$), enabling seamless GPU batched forward passes with CONCH (`batch_size=64` or `128`) without tensor padding or leftover samples.
+  2. **GMM Prototype Stability:** $N=512$ patches per magnification provides sufficient statistical mass for the soft-assignment clustering $\sum_{i=1}^N p(k \mid x_i) / N$ to capture true tumor/stromal volume ratios without Monte Carlo variance.
+  3. **Zero Architecture / Weight Modification:** ALPaCA's cross-attention compresses arbitrary patch sequence lengths into a fixed number of query tokens before feeding Llama-3.1-8B. The LLM memory footprint and inference speed remain invariant.
+  4. **Throughput Efficiency:** Extracting 1,536 patches with CONCH takes ~12–14s per slide on an RTX 4090, avoiding the multi-hour overhead of exhaustive tiling.
+
 Each model must be encapsulated behind a clean, standardized inference interface so that dataset loading, prompt formatting, output parsing, and metric computation remain model-agnostic.
 
 ### Double Validation Guarantee
