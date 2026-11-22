@@ -647,6 +647,20 @@ class ALPaCAAdapter(BaseWSIVLM):
             repetition_penalty=1.0,
         )
 
+    @staticmethod
+    def build_caption_prompt(sample: CaptionSample) -> str:
+        """Adapt numbered SlideBench caption checklists to ALPaCA's native prose report prompt.
+
+        ALPaCA (`Llama-slideQA`) treats `(1) ... (2) ...` numbered lists as multiple-choice
+        questions and outputs single letters (`A`, `B`). Replacing the checklist wrapper with
+        ALPaCA's native WSI report-generation phrasing prevents MCQ mode collapse while
+        preserving all requested clinical elements.
+        """
+        raw_prompt = sample.format_caption_prompt()
+        if "(1)" in raw_prompt and "(2)" in raw_prompt:
+            return "Generate a pathology report based on this tissue slide."
+        return raw_prompt
+
     @torch.inference_mode()
     def predict_caption(self, sample: CaptionSample, max_new_tokens: int = 512) -> str:
         """Run ALPaCA open-ended pathology report / caption generation (`open` mode)."""
@@ -657,7 +671,7 @@ class ALPaCAAdapter(BaseWSIVLM):
             feature_path=sample.feature_path,
         )
         return self.generate_answer(
-            question=sample.format_caption_prompt(),
+            question=self.build_caption_prompt(sample),
             mode="open",
             slide_payload=slide_payload,
             max_new_tokens=max_new_tokens,
