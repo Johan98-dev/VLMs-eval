@@ -1,0 +1,86 @@
+{
+  "run_name": "alpaca_bcnb_full",
+  "timestamp_utc": "2026-11-21T22:36:40.885152+00:00",
+  "seed": 42,
+  "cohorts": [
+    "BCNB"
+  ],
+  "limit": 0,
+  "model_metadata": {
+    "model_name": "alpaca",
+    "checkpoint_path": "/media/adalab/bodega/JohanAlbarracin/Models/ALPaCA/Llama-slideQA.bin",
+    "base_llm_path": "/media/adalab/bodega/JohanAlbarracin/Models/Llama-3.1-8B-Instruct",
+    "prototypes_dir": "/media/adalab/bodega/JohanAlbarracin/Models/ALPaCA/repo/GMM_feature_extraction/GTEx-TCGA-prototypes/GTEx_TCGA_merged_output_more",
+    "agg_strategy": "longnet,gmm",
+    "n_heads": [
+      32,
+      16,
+      8
+    ],
+    "device": "cuda:1",
+    "dtype": "torch.bfloat16"
+  },
+  "metrics": {
+    "total_samples": 7274,
+    "correct_samples": 3349,
+    "unparsed_samples": 0,
+    "overall_accuracy": 0.4604,
+    "by_question_type": {
+      "multiple_choice": {
+        "correct": 1702,
+        "total": 4100,
+        "accuracy": 0.4151
+      },
+      "binary": {
+        "correct": 1647,
+        "total": 3174,
+        "accuracy": 0.5189
+      }
+    },
+    "by_task": {
+      "Tumor": {
+        "correct": 607,
+        "total": 1058,
+        "accuracy": 0.5737
+      },
+      "ER": {
+        "correct": 569,
+        "total": 1058,
+        "accuracy": 0.5378
+      },
+      "PR": {
+        "correct": 594,
+        "total": 1058,
+        "accuracy": 0.5614
+      },
+      "HER2": {
+        "correct": 484,
+        "total": 1058,
+        "accuracy": 0.4575
+      },
+      "HER2 Expression": {
+        "correct": 333,
+        "total": 1058,
+        "accuracy": 0.3147
+      },
+      "Histological grading": {
+        "correct": 486,
+        "total": 926,
+        "accuracy": 0.5248
+      },
+      "Molecular subtype": {
+        "correct": 276,
+        "total": 1058,
+        "accuracy": 0.2609
+      }
+    },
+    "by_cohort": {
+      "BCNB": {
+        "correct": 3349,
+        "total": 7274,
+        "accuracy": 0.4604
+      }
+    }
+  },
+  "predictions_file": "/media/adalab/bodega/JohanAlbarracin/VLMs-eval/results/stage1_vqa/alpaca_bcnb_full_predictions.jsonl"
+}

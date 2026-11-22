@@ -1,0 +1,61 @@
+{
+  "run_name": "alpaca_histai_full",
+  "timestamp_utc": "2026-11-21T23:51:53.645891+00:00",
+  "seed": 42,
+  "cohorts": [
+    "Histai"
+  ],
+  "limit": 0,
+  "model_metadata": {
+    "model_name": "alpaca",
+    "checkpoint_path": "/media/adalab/bodega/JohanAlbarracin/Models/ALPaCA/Llama-slideQA.bin",
+    "base_llm_path": "/media/adalab/bodega/JohanAlbarracin/Models/Llama-3.1-8B-Instruct",
+    "prototypes_dir": "/media/adalab/bodega/JohanAlbarracin/Models/ALPaCA/repo/GMM_feature_extraction/GTEx-TCGA-prototypes/GTEx_TCGA_merged_output_more",
+    "agg_strategy": "longnet,gmm",
+    "n_heads": [
+      32,
+      16,
+      8
+    ],
+    "device": "cuda:0",
+    "dtype": "torch.bfloat16"
+  },
+  "metrics": {
+    "total_samples": 769,
+    "correct_samples": 516,
+    "unparsed_samples": 0,
+    "overall_accuracy": 0.671,
+    "by_question_type": {
+      "multiple_choice": {
+        "correct": 516,
+        "total": 769,
+        "accuracy": 0.671
+      }
+    },
+    "by_task": {
+      "Breast": {
+        "correct": 335,
+        "total": 429,
+        "accuracy": 0.7809
+      },
+      "Skin": {
+        "correct": 90,
+        "total": 190,
+        "accuracy": 0.4737
+      },
+      "Colorectum": {
+        "correct": 91,
+        "total": 150,
+        "accuracy": 0.6067
+      }
+    },
+    "by_cohort": {
+      "Histai": {
+        "correct": 516,
+        "total": 769,
+        "accuracy": 0.671
+      }
+    }
+  },
+  "predictions_file": "/media/adalab/bodega/JohanAlbarracin/VLMs-eval/results/stage1_vqa/alpaca_histai_full_predictions.jsonl"
+}
