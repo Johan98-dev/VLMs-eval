@@ -332,11 +332,13 @@ class ALPaCAAdapter(BaseWSIVLM):
         device: str = "cuda:0",
         dtype: torch.dtype = torch.bfloat16,
         ckpt_filename: str = "Llama-slideQA.bin",
+        strategy: str = "stratified512",
     ) -> None:
         self.paths = paths or ProjectPaths()
         self.device = torch.device(device if torch.cuda.is_available() else "cpu")
         self.dtype = dtype if self.device.type == "cuda" else torch.float32
         self.ckpt_path = self.paths.alpaca_dir / ckpt_filename
+        self.strategy = strategy.lower()
 
         self.tokenizer: Optional[Any] = None
         self.llm: Optional[Any] = None
@@ -458,19 +460,20 @@ class ALPaCAAdapter(BaseWSIVLM):
         feature_path: Optional[Path] = None,
     ) -> Dict[str, Any]:
         """Retrieve or extract 3-scale LongNet + GMM features for `slide_id`."""
-        cache_key = f"{cohort}:{slide_id}"
+        cache_key = f"{cohort}:{slide_id}:{self.strategy}"
         if cache_key in self._feature_cache:
             return self._feature_cache[cache_key]
 
         if self._extractor is None:
             self._extractor = ALPaCAConchFeatureExtractor(
-                paths=self.paths, device=str(self.device)
+                paths=self.paths, device=str(self.device), strategy=self.strategy
             )
         payload = self._extractor.extract_or_load(
             slide_id=slide_id,
             cohort=cohort,
             wsi_path=wsi_path,
             feature_path=feature_path,
+            strategy=self.strategy,
         )
         if len(self._feature_cache) >= 8:
             oldest = next(iter(self._feature_cache))

@@ -18,10 +18,16 @@ from src.datasets.feature_extractor import ALPaCAConchFeatureExtractor
 from src.utils.paths import ProjectPaths
 
 
-def get_cptac_targets(paths: ProjectPaths, overwrite: bool = False) -> List[Tuple[str, str, Path]]:
+def _get_feat_subfolder(strategy: str) -> str:
+    return "ALPaCA_CONCH_stratified512" if strategy == "stratified512" else "ALPaCA_CONCH"
+
+
+def get_cptac_targets(
+    paths: ProjectPaths, strategy: str = "stratified512", overwrite: bool = False
+) -> List[Tuple[str, str, Path]]:
     cptac_df = pd.read_csv(paths.datasets_dir / "CPTAC" / "SlideBench-Caption-CPTAC.csv")
     wsi_dir = paths.datasets_dir / "CPTAC" / "WSI"
-    feat_dir = paths.datasets_dir / "CPTAC" / "Feat" / "ALPaCA_CONCH"
+    feat_dir = paths.datasets_dir / "CPTAC" / "Feat" / _get_feat_subfolder(strategy)
     feat_dir.mkdir(parents=True, exist_ok=True)
 
     targets: List[Tuple[str, str, Path]] = []
@@ -38,11 +44,13 @@ def get_cptac_targets(paths: ProjectPaths, overwrite: bool = False) -> List[Tupl
     return targets
 
 
-def get_tcga_unseen_targets(paths: ProjectPaths, overwrite: bool = False) -> List[Tuple[str, str, Path]]:
+def get_tcga_unseen_targets(
+    paths: ProjectPaths, strategy: str = "stratified512", overwrite: bool = False
+) -> List[Tuple[str, str, Path]]:
     csv_path = paths.datasets_dir / "TCGA" / "SlideBench-Caption-TCGA-unseen-alpaca.csv"
     tcga_df = pd.read_csv(csv_path)
     tcga_dir = paths.datasets_dir / "TCGA"
-    feat_dir = tcga_dir / "Feat" / "ALPaCA_CONCH"
+    feat_dir = tcga_dir / "Feat" / _get_feat_subfolder(strategy)
     feat_dir.mkdir(parents=True, exist_ok=True)
 
     wsi_dirs = [
@@ -75,6 +83,12 @@ def get_tcga_unseen_targets(paths: ProjectPaths, overwrite: bool = False) -> Lis
 def main() -> int:
     parser = argparse.ArgumentParser(description="Pre-extract ALPaCA CONCH+GMM features.")
     parser.add_argument("--cohort", choices=["CPTAC", "TCGA_UNSEEN", "ALL"], default="CPTAC")
+    parser.add_argument(
+        "--strategy",
+        choices=["stratified512", "legacy_topk24"],
+        default="stratified512",
+        help="ALPaCA patch sampling strategy (default: stratified512).",
+    )
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument(
         "--overwrite",
@@ -84,17 +98,20 @@ def main() -> int:
     args = parser.parse_args()
 
     paths = ProjectPaths()
-    extractor = ALPaCAConchFeatureExtractor(paths=paths, device=args.device)
+    extractor = ALPaCAConchFeatureExtractor(paths=paths, device=args.device, strategy=args.strategy)
 
     tasks: List[Tuple[str, str, Path, str]] = []
     if args.cohort in ("CPTAC", "ALL"):
-        for s, tumor, wsi in get_cptac_targets(paths, overwrite=args.overwrite):
+        for s, tumor, wsi in get_cptac_targets(paths, strategy=args.strategy, overwrite=args.overwrite):
             tasks.append((s, tumor, wsi, "CPTAC"))
     if args.cohort in ("TCGA_UNSEEN", "ALL"):
-        for s, tumor, wsi in get_tcga_unseen_targets(paths, overwrite=args.overwrite):
+        for s, tumor, wsi in get_tcga_unseen_targets(paths, strategy=args.strategy, overwrite=args.overwrite):
             tasks.append((s, tumor, wsi, "TCGA"))
 
-    print(f"=== ALPaCA Feature Pre-Extraction ({len(tasks)} slides pending) on {args.device} ===")
+    print(
+        f"=== ALPaCA Feature Pre-Extraction [strategy={args.strategy}] "
+        f"({len(tasks)} slides pending) on {args.device} ==="
+    )
     if not tasks:
         print("All features are already extracted and cached.")
         return 0
@@ -106,6 +123,7 @@ def main() -> int:
                 slide_id=slide_id,
                 cohort=cohort,
                 wsi_path=wsi_path,
+                strategy=args.strategy,
                 force_reextract=args.overwrite,
             )
             dur = time.time() - t0

@@ -1333,9 +1333,15 @@ def load_alpaca_conch_npy(npy_path: Path, max_patches: int = 15000) -> Tuple[np.
 class ALPaCAConchFeatureExtractor:
     """Extracts and caches 3-scale CONCH (`0_1024`, `1_512`, `1_1024`) + GMM prototype features for ALPaCA."""
 
-    def __init__(self, paths: Optional[ProjectPaths] = None, device: str = "cuda:0") -> None:
+    def __init__(
+        self,
+        paths: Optional[ProjectPaths] = None,
+        device: str = "cuda:0",
+        strategy: str = "stratified512",
+    ) -> None:
         self.paths = paths or ProjectPaths()
         self.device = torch.device(device if torch.cuda.is_available() else "cpu")
+        self.strategy = strategy.lower()
         self._conch: Optional[ConchVisualEncoder] = None
         self._prototypes: Optional[Dict[str, np.ndarray]] = None
 
@@ -1374,57 +1380,149 @@ class ALPaCAConchFeatureExtractor:
             chunks.append(out.detach().float().cpu().numpy())
         return np.concatenate(chunks, axis=0)
 
-    def _extract_three_scales_from_wsi(
+    def _extract_three_scales_small_roi(
+        self,
+        wsi_path: Path,
+        feature_csv_path: Optional[Path] = None,
+        batch_size: int = 64,
+    ) -> Dict[str, Tuple[np.ndarray, np.ndarray]]:
+        """Small ROI slides (e.g., BCNB .jpg where dimensions < 2048): use multi-scale 256 / 512 / 1024 crops."""
+        coords_fine = discover_tissue_patch_coords_256(
+            wsi_path, feature_csv_path=feature_csv_path, max_patches=256
+        )
+        seen_mid = set()
+        coords_mid: List[Tuple[int, int]] = []
+        seen_coarse = set()
+        coords_coarse: List[Tuple[int, int]] = []
+        for x, y in coords_fine:
+            mx, my = (x // 512) * 512, (y // 512) * 512
+            if (mx, my) not in seen_mid:
+                seen_mid.add((mx, my))
+                coords_mid.append((mx, my))
+            cx, cy = (x // 1024) * 1024, (y // 1024) * 1024
+            if (cx, cy) not in seen_coarse:
+                seen_coarse.add((cx, cy))
+                coords_coarse.append((cx, cy))
+
+        with WSIReader(wsi_path) as reader:
+            crops_0 = [reader.crop(x, y, 256) for x, y in coords_fine]
+            crops_1 = [reader.crop(x, y, 512) for x, y in coords_mid]
+            crops_2 = [reader.crop(x, y, 1024) for x, y in coords_coarse]
+
+        f0 = self._encode_pil_list(crops_0, batch_size=batch_size)
+        f1 = self._encode_pil_list(crops_1, batch_size=batch_size)
+        f2 = self._encode_pil_list(crops_2, batch_size=batch_size)
+
+        c0 = np.array([((x // 256) * 1024 + 1, (y // 256) * 1024 + 1) for x, y in coords_fine], dtype=np.int64)
+        c1 = np.array([((x // 512) * 2048 + 1, (y // 512) * 2048 + 1) for x, y in coords_mid], dtype=np.int64)
+        c2 = np.array([((x // 1024) * 4096 + 1, (y // 1024) * 4096 + 1) for x, y in coords_coarse], dtype=np.int64)
+        return {
+            "0_1024": (f0, c0),
+            "1_512": (f1, c1),
+            "1_1024": (f2, c2),
+        }
+
+    def _extract_three_scales_legacy_topk24(
+        self,
+        wsi_path: Path,
+        feature_csv_path: Optional[Path] = None,
+        max_regions_4k: int = 24,
+        batch_size: int = 64,
+    ) -> Dict[str, Tuple[np.ndarray, np.ndarray]]:
+        """Legacy extraction strategy: sample top-24 dense 4096px macro-regions (<=504 patches total)."""
+        with WSIReader(wsi_path) as reader:
+            w, h = reader.size
+
+        if max(w, h) < 2048:
+            return self._extract_three_scales_small_roi(wsi_path, feature_csv_path, batch_size=batch_size)
+
+        region_coords = discover_region_coords_4096(
+            wsi_path, region_size=4096, max_regions=max_regions_4k
+        )
+        with WSIReader(wsi_path) as reader:
+            reg_imgs = reader.crop_many(region_coords, 4096)
+
+        crops_0: List[Image.Image] = []
+        coords_0: List[Tuple[int, int]] = []
+        crops_1: List[Image.Image] = []
+        coords_1: List[Tuple[int, int]] = []
+        crops_2: List[Image.Image] = []
+        coords_2: List[Tuple[int, int]] = []
+
+        for (rx, ry), reg_img in zip(region_coords, reg_imgs):
+            reg_np = np.asarray(reg_img)
+            crops_2.append(reg_img.resize((1024, 1024), resample=Image.Resampling.BILINEAR))
+            coords_2.append((rx + 1, ry + 1))
+
+            added_q = 0
+            best_q_score = -1.0
+            best_q_item: Optional[Tuple[Image.Image, Tuple[int, int]]] = None
+            for qy in range(2):
+                for qx in range(2):
+                    ox, oy = qx * 2048, qy * 2048
+                    sub_np = reg_np[oy : oy + 2048 : 8, ox : ox + 2048 : 8]
+                    sat = float((sub_np.max(axis=-1).astype(np.float32) - sub_np.min(axis=-1).astype(np.float32)).mean())
+                    gray = float(sub_np.mean())
+                    q_crop = reg_img.crop((ox, oy, ox + 2048, oy + 2048)).resize(
+                        (512, 512), resample=Image.Resampling.BILINEAR
+                    )
+                    q_coord = (rx + ox + 1, ry + oy + 1)
+                    if sat > best_q_score:
+                        best_q_score = sat
+                        best_q_item = (q_crop, q_coord)
+                    if sat > 10.0 and 25.0 < gray < 242.0:
+                        crops_1.append(q_crop)
+                        coords_1.append(q_coord)
+                        added_q += 1
+            if added_q == 0 and best_q_item is not None:
+                crops_1.append(best_q_item[0])
+                coords_1.append(best_q_item[1])
+
+            added_s = 0
+            best_s_score = -1.0
+            best_s_item: Optional[Tuple[Image.Image, Tuple[int, int]]] = None
+            for sy in range(4):
+                for sx in range(4):
+                    ox, oy = sx * 1024, sy * 1024
+                    sub_np = reg_np[oy : oy + 1024 : 8, ox : ox + 1024 : 8]
+                    sat = float((sub_np.max(axis=-1).astype(np.float32) - sub_np.min(axis=-1).astype(np.float32)).mean())
+                    gray = float(sub_np.mean())
+                    s_crop = reg_img.crop((ox, oy, ox + 1024, oy + 1024))
+                    s_coord = (rx + ox + 1, ry + oy + 1)
+                    if sat > best_s_score:
+                        best_s_score = sat
+                        best_s_item = (s_crop, s_coord)
+                    if sat > 10.0 and 25.0 < gray < 242.0:
+                        crops_0.append(s_crop)
+                        coords_0.append(s_coord)
+                        added_s += 1
+            if added_s == 0 and best_s_item is not None:
+                crops_0.append(best_s_item[0])
+                coords_0.append(best_s_item[1])
+
+        f0 = self._encode_pil_list(crops_0, batch_size=batch_size)
+        f1 = self._encode_pil_list(crops_1, batch_size=batch_size)
+        f2 = self._encode_pil_list(crops_2, batch_size=batch_size)
+        return {
+            "0_1024": (f0, np.asarray(coords_0, dtype=np.int64)),
+            "1_512": (f1, np.asarray(coords_1, dtype=np.int64)),
+            "1_1024": (f2, np.asarray(coords_2, dtype=np.int64)),
+        }
+
+    def _extract_three_scales_stratified512(
         self,
         wsi_path: Path,
         feature_csv_path: Optional[Path] = None,
         max_patches_per_scale: int = 512,
         batch_size: int = 64,
     ) -> Dict[str, Tuple[np.ndarray, np.ndarray]]:
-        """Extract `0_1024` (1024px @ 40x), `1_512` (2048px @ 40x), and `1_1024` (4096px @ 40x) CONCH features."""
+        """Stratified 512x3 extraction strategy: decoupled spatially stratified sampling across all tissue."""
         with WSIReader(wsi_path) as reader:
             w, h = reader.size
 
-        # Small ROI slides (e.g., BCNB .jpg where dimensions < 2048): use multi-scale 256 / 512 / 1024 crops
         if max(w, h) < 2048:
-            coords_fine = discover_tissue_patch_coords_256(
-                wsi_path, feature_csv_path=feature_csv_path, max_patches=256
-            )
-            seen_mid = set()
-            coords_mid: List[Tuple[int, int]] = []
-            seen_coarse = set()
-            coords_coarse: List[Tuple[int, int]] = []
-            for x, y in coords_fine:
-                mx, my = (x // 512) * 512, (y // 512) * 512
-                if (mx, my) not in seen_mid:
-                    seen_mid.add((mx, my))
-                    coords_mid.append((mx, my))
-                cx, cy = (x // 1024) * 1024, (y // 1024) * 1024
-                if (cx, cy) not in seen_coarse:
-                    seen_coarse.add((cx, cy))
-                    coords_coarse.append((cx, cy))
+            return self._extract_three_scales_small_roi(wsi_path, feature_csv_path, batch_size=batch_size)
 
-            with WSIReader(wsi_path) as reader:
-                crops_0 = [reader.crop(x, y, 256) for x, y in coords_fine]
-                crops_1 = [reader.crop(x, y, 512) for x, y in coords_mid]
-                crops_2 = [reader.crop(x, y, 1024) for x, y in coords_coarse]
-
-            f0 = self._encode_pil_list(crops_0, batch_size=batch_size)
-            f1 = self._encode_pil_list(crops_1, batch_size=batch_size)
-            f2 = self._encode_pil_list(crops_2, batch_size=batch_size)
-
-            # Map local coordinates to LongNet's 1024 / 2048 / 4096 grid units
-            c0 = np.array([((x // 256) * 1024 + 1, (y // 256) * 1024 + 1) for x, y in coords_fine], dtype=np.int64)
-            c1 = np.array([((x // 512) * 2048 + 1, (y // 512) * 2048 + 1) for x, y in coords_mid], dtype=np.int64)
-            c2 = np.array([((x // 1024) * 4096 + 1, (y // 1024) * 4096 + 1) for x, y in coords_coarse], dtype=np.int64)
-            return {
-                "0_1024": (f0, c0),
-                "1_512": (f1, c1),
-                "1_1024": (f2, c2),
-            }
-
-        # Standard pyramidal / whole-slide images (CPTAC, TCGA, Histai, large BCNB):
-        # Decoupled spatially stratified sampling (up to `max_patches_per_scale` per scale)
         tissue_mask, w_lvl0, h_lvl0 = _compute_wsi_tissue_mask(wsi_path, scale=16)
         coords_0 = _sample_stratified_coords_from_mask(
             tissue_mask, w_lvl0, h_lvl0, patch_size_lvl0=1024, max_patches=max_patches_per_scale
@@ -1450,6 +1548,23 @@ class ALPaCAConchFeatureExtractor:
             "1_1024": (f2, np.asarray(coords_2, dtype=np.int64)),
         }
 
+    def _extract_three_scales_from_wsi(
+        self,
+        wsi_path: Path,
+        feature_csv_path: Optional[Path] = None,
+        strategy: Optional[str] = None,
+        batch_size: int = 64,
+    ) -> Dict[str, Tuple[np.ndarray, np.ndarray]]:
+        """Dispatch WSI multi-scale extraction to the requested strategy."""
+        strat = (strategy or self.strategy).lower()
+        if strat == "legacy_topk24":
+            return self._extract_three_scales_legacy_topk24(
+                wsi_path=wsi_path, feature_csv_path=feature_csv_path, batch_size=batch_size
+            )
+        return self._extract_three_scales_stratified512(
+            wsi_path=wsi_path, feature_csv_path=feature_csv_path, batch_size=batch_size
+        )
+
     @torch.inference_mode()
     def extract_or_load(
         self,
@@ -1458,14 +1573,17 @@ class ALPaCAConchFeatureExtractor:
         wsi_path: Optional[Path] = None,
         feature_path: Optional[Path] = None,
         tau: float = 1.0,
+        strategy: Optional[str] = None,
         force_reextract: bool = False,
     ) -> Dict[str, Any]:
         """Return cached or freshly extracted 3-scale `longnet` + `gmm` tensors for `slide_id`."""
+        strat = (strategy or self.strategy).lower()
         safe_stem = slide_id.replace("/", "_")
         if wsi_path is not None:
             safe_stem = wsi_cache_stem(wsi_path, cohort)
 
-        out_dir = self.paths.datasets_dir / cohort / "Feat" / "ALPaCA_CONCH"
+        subfolder = "ALPaCA_CONCH_stratified512" if strat == "stratified512" else "ALPaCA_CONCH"
+        out_dir = self.paths.datasets_dir / cohort / "Feat" / subfolder
         out_dir.mkdir(parents=True, exist_ok=True)
         out_path = out_dir / f"{safe_stem}.pt"
         if not force_reextract and out_path.is_file():
@@ -1482,6 +1600,7 @@ class ALPaCAConchFeatureExtractor:
             scales_data = self._extract_three_scales_from_wsi(
                 wsi_path=wsi_path,
                 feature_csv_path=feature_path if (feature_path and feature_path.suffix == ".csv") else None,
+                strategy=strat,
             )
         elif feature_path is not None and feature_path.is_file():
             # Fallback when only 1-scale 512-d CONCH features exist on disk

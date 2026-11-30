@@ -80,6 +80,7 @@ def build_model_adapter(
     paths: ProjectPaths,
     device: str,
     dry_run: bool = False,
+    alpaca_strategy: str = "stratified512",
 ) -> BaseWSIVLM:
     """Instantiate the requested WSI VLM adapter.
 
@@ -115,7 +116,7 @@ def build_model_adapter(
     if model_key == "alpaca":
         from src.models.alpaca import ALPaCAAdapter
 
-        return ALPaCAAdapter(paths=paths, device=device)
+        return ALPaCAAdapter(paths=paths, device=device, strategy=alpaca_strategy)
 
     raise NotImplementedError(
         f"Model adapter '{model_key}' is not registered in Stage 2 runner."
@@ -223,6 +224,12 @@ def main() -> int:
         choices=["slidechat", "prism2", "mllm-hwsi", "alpaca"],
         default="slidechat",
         help="Target WSI VLM to evaluate (default: slidechat).",
+    )
+    parser.add_argument(
+        "--alpaca-strategy",
+        choices=["stratified512", "legacy_topk24"],
+        default="stratified512",
+        help="Patch sampling strategy when model=alpaca (default: stratified512).",
     )
     parser.add_argument(
         "--cohorts",
@@ -351,7 +358,12 @@ def main() -> int:
         cohort_tag = f"{cohort_tag}_{csv_stem}"
     limit_tag = f"pilot{effective_limit}" if effective_limit > 0 else "full"
     dry_suffix = "_dryrun" if args.dry_run else ""
-    run_name = args.run_name or f"{args.model}_{cohort_tag}_{limit_tag}{dry_suffix}"
+    model_tag = (
+        f"alpaca_{args.alpaca_strategy}"
+        if (args.model == "alpaca" and args.alpaca_strategy != "legacy_topk24")
+        else args.model
+    )
+    run_name = args.run_name or f"{model_tag}_{cohort_tag}_{limit_tag}{dry_suffix}"
 
     out_dir = paths.results_dir / "stage2_caption"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -385,6 +397,7 @@ def main() -> int:
         paths=paths,
         device=args.device,
         dry_run=args.dry_run,
+        alpaca_strategy=args.alpaca_strategy,
     )
     if pending_samples:
         adapter.load()

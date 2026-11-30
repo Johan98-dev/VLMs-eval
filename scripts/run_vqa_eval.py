@@ -36,14 +36,18 @@ from src.utils.paths import ProjectPaths
 
 
 def build_model_adapter(
-    model_key: str, paths: ProjectPaths, device: str
+    model_key: str,
+    paths: ProjectPaths,
+    device: str,
+    alpaca_strategy: str = "stratified512",
 ) -> BaseWSIVLM:
     """Instantiate the requested WSI VLM adapter.
 
     Args:
-        model_key: Model identifier ('slidechat', 'prism2', 'mllm-hwsi').
+        model_key: Model identifier ('slidechat', 'prism2', 'mllm-hwsi', 'alpaca').
         paths: Resolved project and external storage paths.
         device: CUDA device string (e.g., 'cuda:0').
+        alpaca_strategy: Patch sampling strategy when model=alpaca ('stratified512' or 'legacy_topk24').
 
     Returns:
         Configured BaseWSIVLM adapter instance.
@@ -60,7 +64,7 @@ def build_model_adapter(
     if model_key == "mllm-hwsi":
         return MLLMHWSIAdapter(paths=paths, device=device)
     if model_key == "alpaca":
-        return ALPaCAAdapter(paths=paths, device=device)
+        return ALPaCAAdapter(paths=paths, device=device, strategy=alpaca_strategy)
     raise NotImplementedError(
         f"Model adapter '{model_key}' is not yet registered in Stage 1 runner."
     )
@@ -141,6 +145,12 @@ def main() -> int:
         help="Target WSI VLM to evaluate (default: slidechat).",
     )
     parser.add_argument(
+        "--alpaca-strategy",
+        choices=["stratified512", "legacy_topk24"],
+        default="stratified512",
+        help="Patch sampling strategy when model=alpaca (default: stratified512).",
+    )
+    parser.add_argument(
         "--cohorts",
         nargs="+",
         choices=["BCNB", "CPTAC", "Histai", "TCGA"],
@@ -219,7 +229,12 @@ def main() -> int:
 
     cohort_tag = "_".join(args.cohorts).lower()
     limit_tag = f"pilot{args.limit}" if args.limit > 0 else "full"
-    run_name = args.run_name or f"{args.model}_{cohort_tag}_{limit_tag}"
+    model_tag = (
+        f"alpaca_{args.alpaca_strategy}"
+        if (args.model == "alpaca" and args.alpaca_strategy != "legacy_topk24")
+        else args.model
+    )
+    run_name = args.run_name or f"{model_tag}_{cohort_tag}_{limit_tag}"
 
     out_dir = paths.results_dir / "stage1_vqa"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -248,7 +263,12 @@ def main() -> int:
         f"Already completed: {len(completed_uids)} | Pending: {len(pending_samples)}"
     )
 
-    adapter = build_model_adapter(args.model, paths=paths, device=args.device)
+    adapter = build_model_adapter(
+        args.model,
+        paths=paths,
+        device=args.device,
+        alpaca_strategy=args.alpaca_strategy,
+    )
     if pending_samples:
         adapter.load()
 
