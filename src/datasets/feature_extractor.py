@@ -61,6 +61,10 @@ def _get_openslide_lib() -> Optional[Any]:
                 ctypes.POINTER(ctypes.c_int64),
             ]
             lib.openslide_get_level_dimensions.restype = None
+            lib.openslide_get_best_level_for_downsample.argtypes = [ctypes.c_void_p, ctypes.c_double]
+            lib.openslide_get_best_level_for_downsample.restype = ctypes.c_int32
+            lib.openslide_get_level_downsample.argtypes = [ctypes.c_void_p, ctypes.c_int32]
+            lib.openslide_get_level_downsample.restype = ctypes.c_double
             lib.openslide_read_region.argtypes = [
                 ctypes.c_void_p,
                 ctypes.POINTER(ctypes.c_uint32),
@@ -223,6 +227,56 @@ class WSIReader:
             nested = list(ex.map(_read_chunk, chunks))
         return [img for sublist in nested for img in sublist]
 
+    def crop_many_resized(
+        self,
+        coords: List[Tuple[int, int]],
+        level0_size: int,
+        target_size: int,
+        num_workers: int = 8,
+    ) -> List[Image.Image]:
+        """Batch-crop `level0_size` regions from the optimal OpenSlide pyramid level and resize to `target_size`."""
+        if not coords:
+            return []
+        if level0_size == target_size:
+            return self.crop_many(coords, size=level0_size, num_workers=num_workers)
+        if self._osr is None or self._lib is None:
+            return [
+                self.crop(x, y, level0_size).resize(
+                    (target_size, target_size), resample=Image.Resampling.BILINEAR
+                )
+                for x, y in coords
+            ]
+
+        desired_ds = float(level0_size) / float(target_size)
+        best_lvl = int(
+            self._lib.openslide_get_best_level_for_downsample(self._osr, ctypes.c_double(desired_ds))
+        )
+        actual_ds = float(self._lib.openslide_get_level_downsample(self._osr, best_lvl))
+        if actual_ds <= 0.0:
+            best_lvl = 0
+            actual_ds = 1.0
+        read_size = max(1, int(round(float(level0_size) / actual_ds)))
+
+        wsi_path = self.wsi_path
+        workers = min(num_workers, max(1, len(coords)))
+        chunk_size = max(1, (len(coords) + workers - 1) // workers)
+        chunks = [coords[i : i + chunk_size] for i in range(0, len(coords), chunk_size)]
+
+        def _read_chunk(chunk: List[Tuple[int, int]]) -> List[Image.Image]:
+            out: List[Image.Image] = []
+            with WSIReader(wsi_path) as r:
+                for x, y in chunk:
+                    rgb = r._read_openslide_rgba_to_rgb(x, y, best_lvl, read_size, read_size)
+                    img = Image.fromarray(rgb, mode="RGB")
+                    if read_size != target_size:
+                        img = img.resize((target_size, target_size), resample=Image.Resampling.BILINEAR)
+                    out.append(img)
+            return out
+
+        with ThreadPoolExecutor(max_workers=len(chunks)) as ex:
+            nested = list(ex.map(_read_chunk, chunks))
+        return [img for sublist in nested for img in sublist]
+
 
 def wsi_cache_stem(wsi_path: Path, cohort: str) -> str:
     """Return a unique, filesystem-safe cache filename stem for a WSI path."""
@@ -373,6 +427,65 @@ def discover_region_coords_4096(
     if positive_regions:
         return positive_regions[:max_regions]
     return [(rx, ry) for _, rx, ry in scored_regions[: max(1, min(4, max_regions))]]
+
+
+def _compute_wsi_tissue_mask(wsi_path: Path, scale: int = 16) -> Tuple[np.ndarray, int, int]:
+    """Read a `1/scale` thumbnail and return `(tissue_mask, width_lvl0, height_lvl0)`."""
+    with WSIReader(wsi_path) as reader:
+        w, h = reader.size
+        thumb = reader.read_thumbnail(scale=scale)
+    sat = thumb.max(axis=-1).astype(np.float32) - thumb.min(axis=-1).astype(np.float32)
+    gray = thumb.mean(axis=-1).astype(np.float32)
+    tissue_mask = (sat > 12.0) & (gray > 30.0) & (gray < 238.0)
+    return tissue_mask, w, h
+
+
+def _sample_stratified_coords_from_mask(
+    tissue_mask: np.ndarray,
+    w: int,
+    h: int,
+    patch_size_lvl0: int,
+    max_patches: int = 512,
+    scale: int = 16,
+    min_tissue_frac: float = 0.10,
+) -> List[Tuple[int, int]]:
+    """Sample up to `max_patches` spatially stratified `(x, y)` coordinates across all tissue."""
+
+    def _scan_grid(stride: int, thresh: float) -> List[Tuple[float, int, int]]:
+        reg_thumb = max(1, patch_size_lvl0 // scale)
+        max_y = max(1, h - patch_size_lvl0 + 1) if h >= patch_size_lvl0 * 2 else max(1, h)
+        max_x = max(1, w - patch_size_lvl0 + 1) if w >= patch_size_lvl0 * 2 else max(1, w)
+        seen = set()
+        cells: List[Tuple[float, int, int]] = []
+        for y in range(0, max_y, stride):
+            for x in range(0, max_x, stride):
+                rx = min(x, max(0, w - patch_size_lvl0))
+                ry = min(y, max(0, h - patch_size_lvl0))
+                if (rx, ry) in seen:
+                    continue
+                seen.add((rx, ry))
+                tx, ty = rx // scale, ry // scale
+                sub_mask = tissue_mask[ty : ty + reg_thumb, tx : tx + reg_thumb]
+                score = float(sub_mask.mean()) if sub_mask.size > 0 else 0.0
+                if score >= thresh:
+                    cells.append((score, rx, ry))
+        return cells
+
+    valid = _scan_grid(stride=patch_size_lvl0, thresh=min_tissue_frac)
+    if len(valid) < max_patches // 2 and patch_size_lvl0 >= 1024:
+        valid = _scan_grid(stride=patch_size_lvl0 // 2, thresh=min_tissue_frac)
+    if not valid:
+        valid = _scan_grid(stride=patch_size_lvl0, thresh=0.02)
+    if not valid:
+        all_cells = _scan_grid(stride=patch_size_lvl0, thresh=0.0)
+        all_cells.sort(key=lambda item: item[0], reverse=True)
+        return [(rx, ry) for _, rx, ry in all_cells[: max(1, min(4, max_patches))]]
+
+    coords = [(rx, ry) for _, rx, ry in valid]
+    if len(coords) <= max_patches:
+        return coords
+    indices = np.linspace(0, len(coords) - 1, max_patches, dtype=int)
+    return [coords[i] for i in indices]
 
 
 def crop_with_padding(img: Image.Image, x: int, y: int, size: int) -> Image.Image:
@@ -1265,7 +1378,7 @@ class ALPaCAConchFeatureExtractor:
         self,
         wsi_path: Path,
         feature_csv_path: Optional[Path] = None,
-        max_regions_4k: int = 24,
+        max_patches_per_scale: int = 512,
         batch_size: int = 64,
     ) -> Dict[str, Tuple[np.ndarray, np.ndarray]]:
         """Extract `0_1024` (1024px @ 40x), `1_512` (2048px @ 40x), and `1_1024` (4096px @ 40x) CONCH features."""
@@ -1311,74 +1424,22 @@ class ALPaCAConchFeatureExtractor:
             }
 
         # Standard pyramidal / whole-slide images (CPTAC, TCGA, Histai, large BCNB):
-        region_coords = discover_region_coords_4096(
-            wsi_path, region_size=4096, max_regions=max_regions_4k
+        # Decoupled spatially stratified sampling (up to `max_patches_per_scale` per scale)
+        tissue_mask, w_lvl0, h_lvl0 = _compute_wsi_tissue_mask(wsi_path, scale=16)
+        coords_0 = _sample_stratified_coords_from_mask(
+            tissue_mask, w_lvl0, h_lvl0, patch_size_lvl0=1024, max_patches=max_patches_per_scale
         )
+        coords_1 = _sample_stratified_coords_from_mask(
+            tissue_mask, w_lvl0, h_lvl0, patch_size_lvl0=2048, max_patches=max_patches_per_scale
+        )
+        coords_2 = _sample_stratified_coords_from_mask(
+            tissue_mask, w_lvl0, h_lvl0, patch_size_lvl0=4096, max_patches=max_patches_per_scale
+        )
+
         with WSIReader(wsi_path) as reader:
-            reg_imgs = reader.crop_many(region_coords, 4096)
-
-        crops_0: List[Image.Image] = []
-        coords_0: List[Tuple[int, int]] = []
-        crops_1: List[Image.Image] = []
-        coords_1: List[Tuple[int, int]] = []
-        crops_2: List[Image.Image] = []
-        coords_2: List[Tuple[int, int]] = []
-
-        for (rx, ry), reg_img in zip(region_coords, reg_imgs):
-            reg_np = np.asarray(reg_img)
-            # Scale 2 (1_1024): 4096x4096 at 40x -> 1024x1024 at 20x
-            crops_2.append(
-                reg_img.resize((1024, 1024), resample=Image.Resampling.BILINEAR)
-            )
-            coords_2.append((rx + 1, ry + 1))
-
-            # Scale 1 (1_512): 2x2 quadrants of 2048x2048 at 40x -> 512x512 at 20x
-            added_q = 0
-            best_q_score = -1.0
-            best_q_item: Optional[Tuple[Image.Image, Tuple[int, int]]] = None
-            for qy in range(2):
-                for qx in range(2):
-                    ox, oy = qx * 2048, qy * 2048
-                    sub_np = reg_np[oy : oy + 2048 : 8, ox : ox + 2048 : 8]
-                    sat = float((sub_np.max(axis=-1).astype(np.float32) - sub_np.min(axis=-1).astype(np.float32)).mean())
-                    gray = float(sub_np.mean())
-                    q_crop = reg_img.crop((ox, oy, ox + 2048, oy + 2048)).resize(
-                        (512, 512), resample=Image.Resampling.BILINEAR
-                    )
-                    q_coord = (rx + ox + 1, ry + oy + 1)
-                    if sat > best_q_score:
-                        best_q_score = sat
-                        best_q_item = (q_crop, q_coord)
-                    if sat > 10.0 and 25.0 < gray < 242.0:
-                        crops_1.append(q_crop)
-                        coords_1.append(q_coord)
-                        added_q += 1
-            if added_q == 0 and best_q_item is not None:
-                crops_1.append(best_q_item[0])
-                coords_1.append(best_q_item[1])
-
-            # Scale 0 (0_1024): 4x4 sub-tiles of 1024x1024 at 40x
-            added_s = 0
-            best_s_score = -1.0
-            best_s_item: Optional[Tuple[Image.Image, Tuple[int, int]]] = None
-            for sy in range(4):
-                for sx in range(4):
-                    ox, oy = sx * 1024, sy * 1024
-                    sub_np = reg_np[oy : oy + 1024 : 8, ox : ox + 1024 : 8]
-                    sat = float((sub_np.max(axis=-1).astype(np.float32) - sub_np.min(axis=-1).astype(np.float32)).mean())
-                    gray = float(sub_np.mean())
-                    s_crop = reg_img.crop((ox, oy, ox + 1024, oy + 1024))
-                    s_coord = (rx + ox + 1, ry + oy + 1)
-                    if sat > best_s_score:
-                        best_s_score = sat
-                        best_s_item = (s_crop, s_coord)
-                    if sat > 10.0 and 25.0 < gray < 242.0:
-                        crops_0.append(s_crop)
-                        coords_0.append(s_coord)
-                        added_s += 1
-            if added_s == 0 and best_s_item is not None:
-                crops_0.append(best_s_item[0])
-                coords_0.append(best_s_item[1])
+            crops_0 = reader.crop_many_resized(coords_0, level0_size=1024, target_size=1024)
+            crops_1 = reader.crop_many_resized(coords_1, level0_size=2048, target_size=512)
+            crops_2 = reader.crop_many_resized(coords_2, level0_size=4096, target_size=1024)
 
         f0 = self._encode_pil_list(crops_0, batch_size=batch_size)
         f1 = self._encode_pil_list(crops_1, batch_size=batch_size)
@@ -1397,6 +1458,7 @@ class ALPaCAConchFeatureExtractor:
         wsi_path: Optional[Path] = None,
         feature_path: Optional[Path] = None,
         tau: float = 1.0,
+        force_reextract: bool = False,
     ) -> Dict[str, Any]:
         """Return cached or freshly extracted 3-scale `longnet` + `gmm` tensors for `slide_id`."""
         safe_stem = slide_id.replace("/", "_")
@@ -1406,7 +1468,7 @@ class ALPaCAConchFeatureExtractor:
         out_dir = self.paths.datasets_dir / cohort / "Feat" / "ALPaCA_CONCH"
         out_dir.mkdir(parents=True, exist_ok=True)
         out_path = out_dir / f"{safe_stem}.pt"
-        if out_path.is_file():
+        if not force_reextract and out_path.is_file():
             return torch.load(out_path, map_location="cpu", weights_only=False)
 
         # 1. Check official 40-slide reference features first (Double Validation parity)
