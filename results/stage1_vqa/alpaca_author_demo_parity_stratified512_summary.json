@@ -1,0 +1,46 @@
+{
+  "timestamp_utc": "2026-11-30T21:29:54.439794+00:00",
+  "total_samples": 79,
+  "correct_samples": 72,
+  "overall_accuracy": 0.9114,
+  "total_runtime_seconds": 272.58,
+  "by_mode": {
+    "close-mc": {
+      "correct": 33,
+      "total": 40,
+      "accuracy": 0.825
+    },
+    "close-tf": {
+      "correct": 39,
+      "total": 39,
+      "accuracy": 1.0
+    }
+  },
+  "by_dataset": {
+    "GTEx": {
+      "correct": 34,
+      "total": 40,
+      "accuracy": 0.85
+    },
+    "TCGA": {
+      "correct": 38,
+      "total": 39,
+      "accuracy": 0.9744
+    }
+  },
+  "model_metadata": {
+    "model_name": "alpaca",
+    "checkpoint_path": "/media/adalab/bodega/JohanAlbarracin/Models/ALPaCA/Llama-slideQA.bin",
+    "base_llm_path": "/media/adalab/bodega/JohanAlbarracin/Models/Llama-3.1-8B-Instruct",
+    "prototypes_dir": "/media/adalab/bodega/JohanAlbarracin/Models/ALPaCA/repo/GMM_feature_extraction/GTEx-TCGA-prototypes/GTEx_TCGA_merged_output_more",
+    "agg_strategy": "longnet,gmm",
+    "n_heads": [
+      32,
+      16,
+      8
+    ],
+    "device": "cuda:0",
+    "dtype": "torch.bfloat16"
+  },
+  "predictions_file": "/media/adalab/bodega/JohanAlbarracin/VLMs-eval/results/stage1_vqa/alpaca_author_demo_parity_stratified512_predictions.jsonl"
+}

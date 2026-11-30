@@ -75,6 +75,13 @@ def main() -> int:
         default="alpaca_author_demo_parity",
         help="Filename prefix for output JSON and JSONL under results/stage1_vqa/.",
     )
+    parser.add_argument(
+        "--strategy",
+        type=str,
+        default="stratified512",
+        choices=["stratified512", "legacy_topk24"],
+        help="Feature extraction/caching strategy (default: stratified512).",
+    )
     args = parser.parse_args()
 
     paths = ProjectPaths()
@@ -111,8 +118,8 @@ def main() -> int:
 
     print(f"Selected {len(samples)} closed-ended author samples (MC & TF).")
 
-    print("\nInitializing ALPaCAAdapter...")
-    adapter = ALPaCAAdapter(paths=paths, device=args.device)
+    print(f"\nInitializing ALPaCAAdapter (strategy={args.strategy})...")
+    adapter = ALPaCAAdapter(paths=paths, device=args.device, strategy=args.strategy)
     adapter.load()
 
     records: List[Dict[str, Any]] = []
