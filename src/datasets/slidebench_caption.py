@@ -93,10 +93,15 @@ def _resolve_histai_paths(
         feat_path: Optional[Path] = None
         wsi_path: Optional[Path] = None
 
+        cand_feat_alpaca_pt = (
+            cohort_dir / "Feat" / "ALPaCA_CONCH" / f"{cand_slide.replace('/', '_')}.pt"
+        )
         cand_feat_pt = (
             cohort_dir / "Feat" / "SlideChat_CONCH" / f"{cand_slide.replace('/', '_')}.pt"
         )
-        if cand_feat_pt.exists():
+        if cand_feat_alpaca_pt.exists():
+            feat_path = cand_feat_alpaca_pt
+        elif cand_feat_pt.exists():
             feat_path = cand_feat_pt
 
         if "/" in cand_slide and "_slide_" in cand_slide:
