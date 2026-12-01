@@ -1,0 +1,66 @@
+{
+  "run_name": "alpaca_stratified512_cptac_full",
+  "timestamp_utc": "2026-12-01T10:18:05.235801+00:00",
+  "seed": 42,
+  "cohorts": [
+    "CPTAC"
+  ],
+  "limit": 0,
+  "model_metadata": {
+    "model_name": "alpaca",
+    "checkpoint_path": "/media/adalab/bodega/JohanAlbarracin/Models/ALPaCA/Llama-slideQA.bin",
+    "base_llm_path": "/media/adalab/bodega/JohanAlbarracin/Models/Llama-3.1-8B-Instruct",
+    "prototypes_dir": "/media/adalab/bodega/JohanAlbarracin/Models/ALPaCA/repo/GMM_feature_extraction/GTEx-TCGA-prototypes/GTEx_TCGA_merged_output_more",
+    "agg_strategy": "longnet,gmm",
+    "n_heads": [
+      32,
+      16,
+      8
+    ],
+    "device": "cuda:1",
+    "dtype": "torch.bfloat16"
+  },
+  "metrics": {
+    "total_samples": 240,
+    "correct_samples": 84,
+    "unparsed_samples": 0,
+    "overall_accuracy": 0.35,
+    "by_question_type": {
+      "multiple_choice": {
+        "correct": 84,
+        "total": 240,
+        "accuracy": 0.35
+      }
+    },
+    "by_task": {
+      "CM": {
+        "correct": 7,
+        "total": 60,
+        "accuracy": 0.1167
+      },
+      "LSCC": {
+        "correct": 8,
+        "total": 60,
+        "accuracy": 0.1333
+      },
+      "LUAD": {
+        "correct": 32,
+        "total": 60,
+        "accuracy": 0.5333
+      },
+      "UCEC": {
+        "correct": 37,
+        "total": 60,
+        "accuracy": 0.6167
+      }
+    },
+    "by_cohort": {
+      "CPTAC": {
+        "correct": 84,
+        "total": 240,
+        "accuracy": 0.35
+      }
+    }
+  },
+  "predictions_file": "/media/adalab/bodega/JohanAlbarracin/VLMs-eval/results/stage1_vqa/alpaca_stratified512_cptac_full_predictions.jsonl"
+}
